@@ -20,7 +20,7 @@ npm install
 npm test
 npm run dist
 ```
-Çıktı: `release\IPTV Player-Setup-0.6.0.exe`
+Çıktı: `release\IPTV Player-Setup-0.8.2.exe`
 
 Notlar:
 - Kod imzası olmadığı için Windows SmartScreen "Bilinmeyen yayıncı" uyarısı verebilir. "Ek bilgi → Yine de çalıştır" ile açılır. Uyarısız dağıtım için kod imzalama sertifikası gerekir.
@@ -35,12 +35,24 @@ Notlar:
 
 ## Özellikler (özet)
 - **Kaynaklar:** M3U/M3U8 (URL/dosya), Xtream Codes, Stalker (MAC). M3U'da canlı/film/dizi otomatik ayrılır.
+- **Canlı TV listesinde** kanal adının altında o an yayındaki program ve ilerleme çubuğu görünür (EPG varsa).
+- **Link denetleyici:** TXT dosyasındaki (veya yapıştırdığınız) linkleri tek tek dener; M3U listeleri, Xtream hesapları ve doğrudan yayın adreslerini destekler. Aktif/kısmen/pasif ayırır; yanıt süresi, kanal/film/dizi sayısı, Xtream hesap durumu, bitiş tarihi ve bağlantı sayısını gösterir; derin kontrolle listeden 3 rastgele kanalı açar. Sonuçları hıza, kanal sayısına veya bitiş tarihine göre sıralar, aktifleri TXT olarak kaydeder, CSV rapor üretir, tek tıkla profil ekler.
 - **Oynatma:** hls.js / mpegts.js, tampon ve biriktirme ayarları, harici oynatıcı (mpv/VLC), mini oynatıcı.
 - **Kayıt:** anında veya zamanlı başlatma, süreli/elle durdurma, kopunca yeniden bağlanma, tepsiye küçültme.
 - **İndirme:** film/dizi/sezon indirme, kuyruk, kaldığı yerden devam. Kayıt ve indirmeler uygulama içinde izlenebilir.
 - **Rehber (EPG ızgarası)**, **geçmiş yayın (Xtream catch-up)**, **ebeveyn kilidi (PIN)**, **tanılama ekranı**, **Türkçe/İngilizce**.
-- **Görünüm:** Koyu, AMOLED siyah, Açık ve sistemi izleyen tema; 7 vurgu rengi; liste yoğunluğu.
+- **Modern arayüz:** üst çubuk, gruplanmış kenar çubuğu ve profil kartı, SVG simgeler, **Ctrl K** hızlı arama/komut paleti (kanal, film, dizi, sayfa ve tema komutları), bildirim kutucukları (toast), poster kartları, iskelet yükleme animasyonları, yeniden tasarlanmış oynatıcı kontrolleri ve kartlı ayarlar sayfası.
+- **Görünüm:** Koyu, AMOLED siyah, Açık ve sistemi izleyen tema; 7 vurgu rengi; liste yoğunluğu, arayüz ölçeği (%90–140), poster boyutu, daraltılabilir kenar çubuğu.
 - **Otomatik güncelleme:** aşağıya bakın.
+
+## Hızlı açılış
+Kanal listeleri (M3U, Xtream, Stalker) ilk yüklemeden sonra önbelleğe alınır: uygulama açıldığında liste **anında** görünür ve arka planda güncellenir. İnternet yokken veya sağlayıcı yanıt vermezken önbellekteki sürüm gösterilir. Ayarlar → Önbellek ile temizlenir; profil düzenlenince o profilin önbelleği silinir.
+
+## Kayıt sırasında donma
+Çoğu IPTV hesabı aynı anda tek bağlantıya izin verir. İzlediğiniz kanalı kaydederken oynatıcı, yayını sağlayıcıdan değil **kayıt dosyasından** (yerel) okur; böylece sağlayıcıya tek bağlantı gider. Kayıt başlarken yayın bir kez yeniden başlar. Kayıt bitince oynatıcı özgün yayına döner. Zamanlı kayıt başladığında aynı kanalı izliyorsanız oynatıcı yine kayıt dosyasından devam eder (Stalker gibi her seferinde farklı adres üreten kaynaklarda bu eşleşme yapılamaz).
+
+## Kategoriler
+M3U listelerinde kategori `group-title`, `tvg-group`, `group` veya `#EXTGRP` ile okunur (çift/tek/tırnaksız); "=== SPOR ===" gibi ayırıcı satırlar kategoriye çevrilir. Hiç kategori bilgisi yoksa "TR | Kanal" gibi ad öneklerinden türetilir. Xtream/Stalker'da kategori listesi nesne olarak gelse de okunur. Liste hâlâ kategorisiz görünüyorsa üstte uyarı çıkar.
 
 ## Donma / takılma sorunları
 1. Oynatıcıda **ⓘ** düğmesine (veya **I** tuşuna) basın: tampon, indirme hızı, düşen kare, ses/video codec'i ve CPU/GPU kullanımı görünür.

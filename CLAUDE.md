@@ -45,6 +45,17 @@ Electron + React + TypeScript + Tailwind CSS ile yazılmış, karanlık temalı 
 
 - Tema: renkler CSS değişkenleriyle (`renderer/src/index.css`, `tailwind.config.js`). Arayüzde `slate-*`/`white`/`indigo-*` kullanma; `bg-bg`, `bg-panel`, `border-line`, `bg-accent` ve metin/yüzey için `ink` (örn. `text-ink/60`, `bg-ink/10`) kullan. Oynatıcı kapsayıcısı `data-theme="dark"` ile her temada koyu kalır. Tema `theme.ts` ile uygulanır (açılışta önbellekten, titremesiz); ana süreçte `nativeTheme` ve pencere arka planı da eşlenir.
 
+- Ölçek: `uiScale` kök yazı boyutunu (rem) değiştirir; px ile verilen sabitler (satır yüksekliği, kenar çubuğu, kart genişliği, EPG ızgarası) `settings.uiScale / 100` ile çarpılmalıdır.
+
+- Link denetleyici: saf mantık `shared/checker.ts` (link çıkarma, Xtream ayrıştırma, `PlaylistScanner`, `verifyMedia`, sıralama, CSV; testli), ağ kısmı `main/checker.ts` (en fazla 20 eşzamanlı, aynı sunucuya en fazla 2; sonuçlar `check:event` ile akar). Durum `store.ts` içindeki `chk` alanında tutulur (sekme değişince kaybolmaz). `shared/` dosyalarında Node'un "type stripping" modu için parametre özelliği (`constructor(private x)`) ve uzantısız göreli import kullanma.
+
+- Arayüz kabuğu: pencere çerçevesiz (`titleBarStyle: 'hidden'` + `titleBarOverlay`, yükseklik `layout.ts` içindeki `TOP_H` = 36 px ve ölçeklenmez). `TopBar` sürükleme alanıdır (`.drag`), tıklanabilir öğelerde `.no-drag` kullan. Oynatıcı daima `top: TOP_H` altında konumlanır. Simgeler `components/Icon.tsx` (emoji kullanma), bildirimler `toast.ts` (`alert` kullanma), gezinme `nav.ts`, hızlı arama `CommandPalette.tsx` (Ctrl K).
+
+- Tek bağlantılı kayıt: izlenen kanal kaydedilirken `main/tail.ts` kayıt dosyasını yerel HTTP üzerinden canlı yayın gibi sunar (`/tail/<id>.ts`); `App.tsx` içindeki `effUrl` oynatıcıyı bu adrese yönlendirir, çalışmazsa (2 yeniden deneme) özgün adrese döner (`tailFailed`).
+- M3U kategori kuralları `shared/m3u.ts` (`headerLabel`, `inferGroupsFromNames`, kalıcı `#EXTGRP`) ve testlerde; yeni bir liste biçimi sorunu çıkarsa önce oraya test ekle.
+
+- Liste önbelleği: `main/cache.ts` (`userData/cache`: `m3u-<id>.txt`, `x-<id>-<tür>.json`). `store.ts › loadKind` önce önbelleği gösterir, sonra ağdan günceller; profil düzenlenince/silinince `clearProfileCache`. Zamanlı kayıt başlayınca `record:auto` olayıyla (adres özeti `fnv1a`) oynatılan kanal eşleşirse tail adresine geçilir.
+
 ## Bilinen sınırlar / yapılacaklar
 - MKV, HEVC, AC3/E-AC3 yerleşik oynatıcıda garanti değil → "Harici oynatıcıda aç".
 - Stalker gerçek bir portala karşı denenmedi; sağlayıcıya göre uç nokta/alan farkları olabilir.
