@@ -1,12 +1,17 @@
 import { create } from 'zustand'
+import { toast } from './toast'
 import type {
-  HistoryEntry, Item, Kind, M3UResult, PlayTarget, Profile, ProfileInput, RecInfo, Schedule, Settings
+  CheckEvent, CheckOpts, CheckResult, HistoryEntry, Item, Kind, M3UResult, PlayTarget, Profile, ProfileInput, RecInfo,
+  Schedule, Settings
 } from '../../shared/types'
 import { groupSeries } from '../../shared/m3u'
+import { extractLinks } from '../../shared/checker'
+import type { SortKey } from '../../shared/checker'
 import { liveTarget } from './target'
+import { fnv1a } from '../../shared/hash'
 import { DEFAULT_SETTINGS } from '../../shared/types'
 
-export type Tab = 'live' | 'vod' | 'series' | 'epg' | 'continue' | 'recordings' | 'downloads' | 'diagnostics' | 'settings'
+export type Tab = 'live' | 'vod' | 'series' | 'epg' | 'continue' | 'recordings' | 'downloads' | 'diagnostics' | 'checker' | 'settings'
 
 export interface DiagEntry {
   title: string
@@ -24,6 +29,16 @@ export interface DiagEvent {
   mode?: string
   info?: string
   value?: number
+}
+
+export interface CheckerState {
+  text: string
+  results: CheckResult[]
+  running: boolean
+  runId?: string
+  opts: CheckOpts
+  sort: SortKey
+  filter: 'all' | 'active' | 'partial' | 'dead'
 }
 
 const cleanErr = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -76,12 +91,17 @@ interface S {
   recordings: RecInfo[]
   /** Oynatılan adres -> kayıt kimliği */
   recMap: Record<string, string>
+  /** Oynatılan kaynak adresi -> kaydın yerel kuyruk adresi (tek bağlantı için) */
+  recTail: Record<string, string>
+  tailFailed: Record<string, boolean>
   schedules: Schedule[]
   pinSet: boolean
   locks: string[]
   unlocked: boolean
   diag: Record<string, DiagEntry>
   recDialog?: PlayTarget
+  chk: CheckerState
+  detailItem?: Item
 
   init(): Promise<void>
   selectProfile(id: string): Promise<void>
@@ -110,14 +130,51 @@ interface S {
   playLocal(r: RecInfo): void
   recordDiag(title: string, e: DiagEvent): void
   clearDiag(): void
+  openDetail(item?: Item): void
+  chkSet(p: Partial<CheckerState>): void
+  chkStart(): Promise<void>
+  chkCancel(): Promise<void>
+  chkClear(): void
+  addProfileQuiet(input: ProfileInput): Promise<void>
   stopRecord(): Promise<void>
   isRecording(url: string): boolean
+  markTailFailed(url: string): void
+}
+
+let chkSubscribed = false
+let autoRecSubscribed = false
+let earlyEvents: CheckEvent[] = []
+let chkBuf: CheckResult[] = []
+let chkTimer: ReturnType<typeof setTimeout> | null = null
+
+function flushCheck() {
+  chkTimer = null
+  if (chkBuf.length === 0) return
+  const batch = chkBuf
+  chkBuf = []
+  useStore.setState((s) => {
+    const results = s.chk.results.slice()
+    for (const r of batch) results[r.id] = r
+    return { chk: { ...s.chk, results } }
+  })
+}
+
+function applyCheckEvent(ev: CheckEvent) {
+  if (ev.runId !== useStore.getState().chk.runId) return
+  if (ev.type === 'result' && ev.result) {
+    chkBuf.push(ev.result)
+    if (!chkTimer) chkTimer = setTimeout(flushCheck, 150)
+  } else if (ev.type === 'done') {
+    flushCheck()
+    useStore.setState((s) => ({ chk: { ...s.chk, running: false, runId: undefined } }))
+  }
 }
 
 export const useStore = create<S>((set, get) => ({
   ready: false, profiles: [], settings: DEFAULT_SETTINGS, tab: 'live',
   items: empty(), loaded: flags(), loading: flags(), error: '', notice: '',
-  favs: [], history: [], visibleLive: [], playError: '', mini: false, recordings: [], recMap: {},
+  favs: [], history: [], visibleLive: [], playError: '', mini: false, recordings: [], recMap: {}, recTail: {}, tailFailed: {},
+  chk: { text: '', results: [], running: false, opts: { timeoutSec: 12, concurrency: 6, deep: true, count: true }, sort: 'smart', filter: 'all' },
   schedules: [], pinSet: false, locks: [], unlocked: false, diag: {},
 
   async init() {
@@ -127,6 +184,33 @@ export const useStore = create<S>((set, get) => ({
       for (const d of JSON.parse(localStorage.getItem('diag') || '[]') as DiagEntry[]) diag[d.title] = d
     } catch { diag = {} }
     set({ profiles, settings, ready: true, diag })
+    try {
+      const t = localStorage.getItem('chkText')
+      if (t) set((s) => ({ chk: { ...s.chk, text: t } }))
+    } catch { /* yok say */ }
+    if (!autoRecSubscribed) {
+      autoRecSubscribed = true
+      window.api.onAutoRecord((info) => {
+        const { playing } = get()
+        // Zamanlı kayıt, izlenen kanalla aynıysa yayını kayıt dosyasından izle (tek bağlantı)
+        if (playing && playing.target.kind === 'live' && info.tailUrl && fnv1a(playing.url) === info.key) {
+          set((st) => ({
+            recMap: { ...st.recMap, [playing.url]: info.id },
+            recTail: { ...st.recTail, [playing.url]: info.tailUrl! },
+            tailFailed: { ...st.tailFailed, [playing.url]: false }
+          }))
+        }
+        get().refreshRecordings()
+        toast(`Zamanlı kayıt başladı: ${info.title}`, 'success')
+      })
+    }
+    if (!chkSubscribed) {
+      chkSubscribed = true
+      window.api.onCheckEvent((ev) => {
+        if (!get().chk.runId) { earlyEvents.push(ev); return }
+        applyCheckEvent(ev)
+      })
+    }
     let last: string | null = null
     try { last = localStorage.getItem('lastProfile') } catch { /* yok say */ }
     const id = profiles.find((p) => p.id === last)?.id ?? profiles[0]?.id
@@ -152,25 +236,54 @@ export const useStore = create<S>((set, get) => ({
     if (!force && (loaded[kind] || loading[kind])) return
     set((s) => ({ loading: { ...s.loading, [kind]: true }, error: '' }))
     try {
-      let items: Item[]
+      let items: Item[] | null = null
       let epgFallback: string | undefined
       if (profile.type === 'm3u') {
-        const text = await window.api.getPlaylistText(profile.id)
-        const r = await parseInWorker(text)
-        epgFallback = r.epgUrl
-        if (r.skipped > 0) set({ notice: `${r.skipped} bozuk satır atlandı.` })
-        if (r.items.length === 0) throw new Error('Playlist içinde oynatılabilir kanal bulunamadı.')
-        const live = r.items.filter((i) => i.kind === 'live')
-        const vod = r.items.filter((i) => i.kind === 'vod')
-        const series = groupSeries(r.items.filter((i) => i.kind === 'series'))
+        const applyText = async (text: string, fromCache: boolean) => {
+          const r = await parseInWorker(text)
+          if (r.items.length === 0) throw new Error('Playlist içinde oynatılabilir kanal bulunamadı.')
+          const live = r.items.filter((i) => i.kind === 'live')
+          const vod = r.items.filter((i) => i.kind === 'vod')
+          const series = groupSeries(r.items.filter((i) => i.kind === 'series'))
+          if (get().activeId !== profile.id) return null
+          const noGroups = live.length > 0 && live.every((i) => i.group === 'Diğer')
+          const notice = fromCache ? 'Önbellekteki liste gösteriliyor, güncelleniyor…' : [
+            r.skipped > 0 ? `${r.skipped} bozuk satır atlandı.` : '',
+            noGroups ? 'Bu listede kategori bilgisi bulunamadı (group-title yok).' : ''
+          ].filter(Boolean).join(' ')
+          set({ items: { live, vod, series }, loaded: { live: true, vod: true, series: true }, notice })
+          return r
+        }
+        // Önce önbellek: kanallar anında görünür, güncelleme arka planda yapılır
+        const cachedText = force ? null : await window.api.getCachedPlaylist(profile.id)
+        let cachedRes: Awaited<ReturnType<typeof applyText>> = null
+        if (cachedText) { try { cachedRes = await applyText(cachedText, true) } catch { cachedRes = null } }
+        try {
+          const text = await window.api.getPlaylistText(profile.id)
+          if (cachedRes && text === cachedText) { set({ notice: '' }); epgFallback = cachedRes.epgUrl }
+          else { const r = await applyText(text, false); epgFallback = r?.epgUrl }
+        } catch (e) {
+          if (!cachedRes) throw e
+          set({ notice: `Liste güncellenemedi, önbellekteki sürüm gösteriliyor: ${cleanErr(e)}` })
+          epgFallback = cachedRes.epgUrl
+        }
         if (get().activeId !== profile.id) return
-        set({ items: { live, vod, series }, loaded: { live: true, vod: true, series: true } })
-        items = live
       } else {
-        items = await window.api.loadXtream(profile.id, kind)
+        const cached = force ? null : await window.api.getCachedContent(profile.id, kind)
+        const hadCache = !!cached?.length && get().activeId === profile.id
+        if (hadCache) {
+          set((s) => ({ items: { ...s.items, [kind]: cached! }, loaded: { ...s.loaded, [kind]: true }, notice: 'Önbellekteki liste gösteriliyor, güncelleniyor…' }))
+        }
+        try {
+          items = await window.api.loadXtream(profile.id, kind)
+          if (hadCache) set({ notice: '' })
+        } catch (e) {
+          if (!hadCache) throw e
+          set({ notice: `Güncellenemedi, önbellek gösteriliyor: ${cleanErr(e)}` })
+        }
       }
       if (get().activeId !== profile.id) return
-      set((s) => ({ items: { ...s.items, [kind]: items }, loaded: { ...s.loaded, [kind]: true } }))
+      if (items) set((s) => ({ items: { ...s.items, [kind]: items! }, loaded: { ...s.loaded, [kind]: true } }))
       if (kind === 'live') {
         window.api.loadEpg(profile.id, epgFallback).then((r) => {
           if (!r.ok && r.error && r.error !== 'EPG adresi yok') set({ notice: `EPG yüklenemedi: ${r.error}` })
@@ -291,10 +404,18 @@ export const useStore = create<S>((set, get) => ({
     if (!t || t.kind !== 'live' || !activeId) return
     try {
       const url = playing && t === playing.target ? playing.url : await window.api.resolveUrl(activeId, t)
-      const { id } = await window.api.startRecording(url, t.title, minutes)
-      set((s) => ({ recMap: { ...s.recMap, [url]: id } }))
+      const { id, tailUrl } = await window.api.startRecording(url, t.title, minutes)
+      const watching = !!playing && t === playing.target
+      set((s) => ({
+        recMap: { ...s.recMap, [url]: id },
+        recTail: tailUrl && watching ? { ...s.recTail, [url]: tailUrl } : s.recTail,
+        tailFailed: { ...s.tailFailed, [url]: false }
+      }))
+      toast(watching
+        ? 'Kayıt başladı. Yayın tek bağlantı için kayıt dosyasından izlenecek; bir kez yeniden başlayabilir.'
+        : 'Kayıt başladı.', 'success')
     } catch (e) {
-      alert(cleanErr(e))
+      toast(cleanErr(e), 'error')
     }
     await get().refreshRecordings()
   },
@@ -312,7 +433,7 @@ export const useStore = create<S>((set, get) => ({
     try {
       await window.api.addSchedule(activeId, target, target.title, startAt, minutes)
     } catch (e) {
-      alert(cleanErr(e))
+      toast(cleanErr(e), 'error')
     }
     await get().refreshSchedules()
   },
@@ -361,6 +482,57 @@ export const useStore = create<S>((set, get) => ({
     try { localStorage.removeItem('diag') } catch { /* yok say */ }
     set({ diag: {} })
   },
+
+  openDetail(item) { set({ detailItem: item }) },
+
+  chkSet(p) {
+    set((s) => ({ chk: { ...s.chk, ...p } }))
+    if (p.text !== undefined) { try { localStorage.setItem('chkText', p.text.slice(0, 2_000_000)) } catch { /* yok say */ } }
+  },
+
+  async chkStart() {
+    const { chk } = get()
+    if (chk.running) return
+    const links = extractLinks(chk.text)
+    if (links.length === 0) { toast('Metinde http/https linki bulunamadı.'); return }
+    const results: CheckResult[] = links.map((l, id) => {
+      let host = l.url
+      try { host = new URL(l.url).host } catch { /* ham */ }
+      return { id, url: l.url, label: l.label, host, kind: 'unknown', status: 'pending' }
+    })
+    earlyEvents = []
+    chkBuf = []
+    set((s) => ({ chk: { ...s.chk, results, running: true, runId: undefined } }))
+    try {
+      const { runId } = await window.api.startCheck(links, chk.opts)
+      set((s) => ({ chk: { ...s.chk, runId } }))
+      const early = earlyEvents.filter((e) => e.runId === runId)
+      earlyEvents = []
+      early.forEach(applyCheckEvent)
+    } catch (e) {
+      set((s) => ({ chk: { ...s.chk, running: false } }))
+      toast(cleanErr(e), 'error')
+    }
+  },
+
+  async chkCancel() {
+    const id = get().chk.runId
+    if (id) await window.api.cancelCheck(id)
+  },
+
+  chkClear() {
+    if (get().chk.running) return
+    set((s) => ({ chk: { ...s.chk, results: [] } }))
+  },
+
+  async addProfileQuiet(input) {
+    const saved = await window.api.saveProfile(input)
+    const profiles = await window.api.getProfiles()
+    set({ profiles })
+    if (!get().activeId) await get().selectProfile(saved.id)
+  },
+
+  markTailFailed(url) { set((s) => ({ tailFailed: { ...s.tailFailed, [url]: true } })) },
 
   async stopRecord() {
     const { playing, recMap } = get()

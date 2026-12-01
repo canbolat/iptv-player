@@ -22,7 +22,12 @@ function apiUrl(p: StoredProfile, action: string, extra: Record<string, string |
   return `${baseUrl(p)}/player_api.php?${q.toString()}`
 }
 
-const arr = (x: unknown): Raw[] => (Array.isArray(x) ? (x as Raw[]) : [])
+const arr = (x: unknown): Raw[] => {
+  if (Array.isArray(x)) return x as Raw[]
+  // Bazı paneller listeyi {"1": {...}, "2": {...}} biçiminde nesne olarak döndürür
+  if (x && typeof x === 'object') return Object.values(x as Record<string, unknown>).filter((v) => v && typeof v === 'object') as Raw[]
+  return []
+}
 const str = (x: unknown): string | undefined => (x === null || x === undefined || x === '' ? undefined : String(x))
 
 export function xtreamEpgUrl(p: StoredProfile): string {
@@ -43,7 +48,13 @@ export async function loadXtream(profileId: string, kind: Kind): Promise<Item[]>
     fetchJson<unknown>(apiUrl(p, names[1]))
   ])
   // Hatalı kimlik bilgisinde bazı paneller nesne döndürür
-  if (!Array.isArray(streams)) {
+  const streamList = Array.isArray(streams)
+    ? streams
+    : streams && typeof streams === 'object' && Object.values(streams as Raw).length > 0
+        && Object.values(streams as Raw).every((v) => v && typeof v === 'object' && ('stream_id' in (v as Raw) || 'series_id' in (v as Raw)))
+      ? Object.values(streams as Raw)
+      : null
+  if (!streamList) {
     const msg = (streams as Raw)?.user_info?.message || (streams as Raw)?.message
     throw new Error(msg ? String(msg) : 'Giriş başarısız veya içerik alınamadı. Kullanıcı adı/şifreyi kontrol edin.')
   }
@@ -51,9 +62,10 @@ export async function loadXtream(profileId: string, kind: Kind): Promise<Item[]>
   for (const c of arr(cats)) catMap.set(String(c.category_id), String(c.category_name ?? 'Diğer'))
 
   const out: Item[] = []
-  for (const s of streams as Raw[]) {
+  for (const s of streamList as Raw[]) {
     try {
-      const group = catMap.get(String(s.category_id)) ?? 'Diğer'
+      const cid = s.category_id ?? (Array.isArray(s.category_ids) ? s.category_ids[0] : undefined)
+      const group = catMap.get(String(cid)) ?? 'Diğer'
       if (kind === 'live') {
         out.push({
           id: `l-${s.stream_id}`, kind, name: String(s.name ?? 'Adsız'), logo: str(s.stream_icon),

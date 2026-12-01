@@ -143,7 +143,7 @@ export async function loadStalker(p: StoredProfile, kind: Kind): Promise<Item[]>
   if (kind === 'live') {
     const genreJs = await call(p, { type: 'itv', action: 'get_genres' }).catch(() => [])
     const genres = new Map<string, string>()
-    for (const g of Array.isArray(genreJs) ? genreJs : []) genres.set(String(g.id), String(g.title ?? 'Diğer'))
+    for (const g of (Array.isArray(genreJs) ? genreJs : Object.values(genreJs ?? {})) as Raw[]) genres.set(String(g.id), String(g.title ?? 'Diğer'))
 
     let chans: Raw[] = []
     try {
@@ -168,7 +168,7 @@ export async function loadStalker(p: StoredProfile, kind: Kind): Promise<Item[]>
   // Film ve diziler (deneysel)
   const catJs = await call(p, { type: 'vod', action: 'get_categories' }).catch(() => [])
   const cats = new Map<string, string>()
-  for (const c of Array.isArray(catJs) ? catJs : []) cats.set(String(c.id), String(c.title ?? 'Diğer'))
+  for (const c of (Array.isArray(catJs) ? catJs : Object.values(catJs ?? {})) as Raw[]) cats.set(String(c.id), String(c.title ?? 'Diğer'))
 
   let list = await paged(p, { type: 'vod', action: 'get_ordered_list', category: '*', sortby: 'added' }, 150).catch(() => [])
   if (list.length === 0) {

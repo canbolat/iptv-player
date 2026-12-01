@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { ReactNode, useEffect, useMemo, useState } from 'react'
 import type { Profile, Settings, UpdateStatus } from '../../../shared/types'
 import { useStore } from '../store'
+import { toast } from '../toast'
+import Icon from './Icon'
+import type { IconName } from './Icon'
 
 export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
   const settings = useStore((s) => s.settings)
@@ -11,20 +14,30 @@ export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
   const [args, setArgs] = useState(settings.externalArgs)
   const [buf, setBuf] = useState(settings.bufferSec)
   const [pre, setPre] = useState(settings.prebufferSec)
-  const [msg, setMsg] = useState('')
   const [needRestart, setNeedRestart] = useState(false)
 
   useEffect(() => { setUa(settings.userAgent); setExt(settings.externalPlayer); setArgs(settings.externalArgs); setBuf(settings.bufferSec); setPre(settings.prebufferSec) }, [settings])
-  const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(''), 2500) }
+  const flash = (m: string) => toast(m, 'success')
   const patch = async (s: Partial<Settings>, m = 'Kaydedildi') => { await saveSettings(s); flash(m) }
 
   return (
-    <div className="h-full overflow-y-auto p-6">
-      <div className="max-w-2xl space-y-8">
-        <h1 className="text-xl font-semibold">Ayarlar</h1>
+    <div className="h-full flex">
+      <nav className="hidden lg:flex w-56 shrink-0 flex-col gap-0.5 p-4 border-r border-line overflow-y-auto">
+        <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-ink/35">Ayarlar</div>
+        {SECTIONS.map(([id, label, icon]) => (
+          <button key={id} onClick={() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="flex items-center gap-3 px-3 h-9 rounded-lg text-sm text-ink/65 hover:bg-ink/5 hover:text-ink text-left transition-colors">
+            <Icon name={icon} size={16} className="text-ink/45" />{label}
+          </button>
+        ))}
+      </nav>
+      <div className="flex-1 overflow-y-auto p-6">
+      <div className="max-w-3xl mx-auto space-y-5">
+        <h1 className="text-xl font-semibold lg:hidden">Ayarlar</h1>
+        <AppearanceSection />
+        <GeneralSection />
 
-        <section className="space-y-3">
-          <h2 className="font-medium">Profiller</h2>
+        <Card id="profiles" title="Profiller">
           {profiles.length === 0 && <div className="text-sm text-ink/45">Kayıtlı profil yok.</div>}
           {profiles.map((p) => (
             <div key={p.id} className="flex items-center gap-3 p-3 rounded-lg bg-panel border border-line">
@@ -36,10 +49,9 @@ export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
               <button className="btn" onClick={() => { if (confirm(`"${p.name}" silinsin mi?`)) deleteProfile(p.id) }}>Sil</button>
             </div>
           ))}
-        </section>
+        </Card>
 
-        <section className="space-y-2">
-          <h2 className="font-medium">Ağ</h2>
+        <Card id="network" title="Ağ">
           <label className="text-sm text-ink/60">User-Agent (playlist, API ve yayın istekleri)</label>
           <div className="flex gap-2">
             <input className="field" value={ua} onChange={(e) => setUa(e.target.value)} />
@@ -50,10 +62,9 @@ export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
             <option value="m3u8">HLS (.m3u8)</option>
             <option value="ts">MPEG-TS (.ts)</option>
           </select>
-        </section>
+        </Card>
 
-        <section className="space-y-2">
-          <h2 className="font-medium">Oynatıcı</h2>
+        <Card id="player" title="Oynatıcı">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={settings.hwAccel}
               onChange={async (e) => { await patch({ hwAccel: e.target.checked }); setNeedRestart(true) }} />
@@ -103,10 +114,9 @@ export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
           {settings.playerMode === 'external' && !settings.externalPlayer && (
             <div className="text-xs text-amber-400">Harici mod için oynatıcı yolunu girin; aksi halde dahili oynatıcı kullanılır.</div>
           )}
-        </section>
+        </Card>
 
-        <section className="space-y-2">
-          <h2 className="font-medium">Akış tamponu (donma/takılma)</h2>
+        <Card id="buffer" title="Akış tamponu (donma/takılma)">
           <div className="flex items-center gap-3 text-sm">
             <label className="w-64 text-ink/60">İleri tampon hedefi (sn, 5–120)</label>
             <input className="field !w-24" type="number" min={5} max={120} value={buf}
@@ -129,10 +139,9 @@ export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
             Donma sürüyorsa önce biriktirmeyi 6–10 sn, ileri tamponu 40–60 sn yapın; sonra Xtream biçimini .ts / .m3u8 arasında değiştirin.
             Biriktirme yalnızca MPEG-TS yayınlarda çalışır; başlangıcı ve takılma sonrası devamı birkaç saniye geciktirir.
           </p>
-        </section>
+        </Card>
 
-        <section className="space-y-2">
-          <h2 className="font-medium">Kayıt ve indirme klasörleri</h2>
+        <Card id="folders" title="Kayıt ve indirme klasörleri">
           {([['recordDir', 'Canlı kayıtlar', 'Videolar\\IPTV Kayitlari'], ['downloadDir', 'Film/dizi indirmeleri', 'Videolar\\IPTV Indirilenler']] as const).map(([key, label, ph]) => (
             <div key={key}>
               <label className="text-sm text-ink/60 block">{label}</label>
@@ -143,19 +152,16 @@ export default function SettingsView({ onEdit }: { onEdit(p: Profile): void }) {
               </div>
             </div>
           ))}
-        </section>
+        </Card>
 
-        <AppearanceSection />
-        <GeneralSection />
         <ParentalSection />
         <UpdateSection />
 
-        <section className="space-y-2">
-          <h2 className="font-medium">Önbellek</h2>
+        <Card id="cache" title="Önbellek">
           <button className="btn" onClick={async () => { await window.api.clearCache(); flash('Önbellek temizlendi') }}>EPG ve ağ önbelleğini temizle</button>
-        </section>
+        </Card>
 
-        {msg && <div className="fixed bottom-4 right-4 px-4 py-2 rounded-md bg-emerald-600 text-sm">{msg}</div>}
+      </div>
       </div>
     </div>
   )
@@ -167,8 +173,7 @@ function GeneralSection() {
   const settings = useStore((s) => s.settings)
   const { saveSettings } = useStore.getState()
   return (
-    <section className="space-y-2">
-      <h2 className="font-medium">Genel</h2>
+    <Card id="general" title="Genel">
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.closeToTray} onChange={(e) => saveSettings({ closeToTray: e.target.checked })} />
         Pencereyi kapatınca sistem tepsisine küçült (kayıtlar ve zamanlı kayıtlar sürer)
@@ -178,7 +183,7 @@ function GeneralSection() {
         <option value="tr">Türkçe</option>
         <option value="en">English</option>
       </select>
-    </section>
+    </Card>
   )
 }
 
@@ -205,8 +210,7 @@ function ParentalSection() {
   }
 
   return (
-    <section className="space-y-2">
-      <h2 className="font-medium">Ebeveyn kilidi</h2>
+    <Card id="parental" title="Ebeveyn kilidi">
       <p className="text-xs text-ink/45">Seçilen kategoriler PIN girilene kadar listelerden gizlenir. Kilit arayüz düzeyindedir; profilin kendisi korunmaz.</p>
       {pinSet && (
         <input className="field max-w-xs" type="password" inputMode="numeric" maxLength={8} placeholder="Mevcut PIN"
@@ -240,7 +244,7 @@ function ParentalSection() {
         </div>
       )}
       {msg && <div className="text-sm text-emerald-400">{msg}</div>}
-    </section>
+    </Card>
   )
 }
 
@@ -263,8 +267,7 @@ function UpdateSection() {
     error: `Güncelleme denetlenemedi: ${st.message ?? ''}`
   }
   return (
-    <section className="space-y-2">
-      <h2 className="font-medium">Güncellemeler</h2>
+    <Card id="updates" title="Güncellemeler">
       <div className="text-sm text-ink/60">Sürüm {ver}</div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.autoUpdate} onChange={(e) => saveSettings({ autoUpdate: e.target.checked })} />
@@ -277,7 +280,7 @@ function UpdateSection() {
       </div>
       {text[st.state] && <div className="text-sm text-ink/80">{text[st.state]}</div>}
       <p className="text-xs text-ink/45">Otomatik güncelleme, sürümlerin GitHub Releases üzerinde herkese açık bir depodan yayınlanmasını gerektirir.</p>
-    </section>
+    </Card>
   )
 }
 
@@ -299,8 +302,7 @@ function AppearanceSection() {
   const settings = useStore((s) => s.settings)
   const { saveSettings } = useStore.getState()
   return (
-    <section className="space-y-3">
-      <h2 className="font-medium">Görünüm</h2>
+    <Card id="appearance" title="Görünüm">
       <div>
         <div className="text-sm text-ink/60 mb-2">Tema</div>
         <div className="flex flex-wrap gap-3">
@@ -333,12 +335,45 @@ function AppearanceSection() {
         </div>
       </div>
       <div>
+        <div className="text-sm text-ink/60 mb-1">Yazı ve arayüz boyutu</div>
+        <select className="field max-w-xs" value={settings.uiScale} onChange={(e) => saveSettings({ uiScale: Number(e.target.value) })}>
+          <option value={90}>%90 (küçük)</option>
+          <option value={100}>%100 (varsayılan)</option>
+          <option value={110}>%110</option>
+          <option value={125}>%125 (büyük)</option>
+          <option value={140}>%140 (çok büyük)</option>
+        </select>
+      </div>
+      <div>
+        <div className="text-sm text-ink/60 mb-1">Film/dizi poster boyutu</div>
+        <select className="field max-w-xs" value={settings.cardSize} onChange={(e) => saveSettings({ cardSize: e.target.value as Settings['cardSize'] })}>
+          <option value="small">Küçük</option>
+          <option value="normal">Normal</option>
+          <option value="large">Büyük</option>
+        </select>
+      </div>
+      <div>
         <div className="text-sm text-ink/60 mb-1">Liste yoğunluğu</div>
         <select className="field max-w-xs" value={settings.density} onChange={(e) => saveSettings({ density: e.target.value as Settings['density'] })}>
           <option value="normal">Normal</option>
           <option value="compact">Sıkışık (daha fazla kanal görünür)</option>
         </select>
       </div>
+    </Card>
+  )
+}
+
+const SECTIONS: [string, string, IconName][] = [
+  ['appearance', 'Görünüm', 'sun'], ['general', 'Genel', 'sliders'], ['profiles', 'Profiller', 'user'], ['player', 'Oynatıcı', 'play'],
+  ['buffer', 'Akış tamponu', 'gauge'], ['network', 'Ağ', 'satellite'], ['folders', 'Klasörler', 'folder'],
+  ['parental', 'Ebeveyn kilidi', 'lock'], ['updates', 'Güncellemeler', 'refresh'], ['cache', 'Önbellek', 'trash']
+]
+
+function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={`set-${id}`} className="scroll-mt-6 rounded-2xl bg-panel border border-line p-5 space-y-3">
+      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+      {children}
     </section>
   )
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Icon from './Icon'
 
 export function Logo({ src, name, size = 40, round = false }: { src?: string; name: string; size?: number; round?: boolean }) {
   const [bad, setBad] = useState(false)
@@ -29,10 +30,11 @@ export function Spinner({ label }: { label?: string }) {
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="h-full flex flex-col items-center justify-center gap-3 p-8 text-center">
-      <div className="text-red-400 font-medium">Bir sorun oluştu</div>
-      <div className="max-w-md text-sm text-ink/60">{message}</div>
-      {onRetry && <button className="btn-primary" onClick={onRetry}>Tekrar Dene</button>}
+    <div className="h-full flex flex-col items-center justify-center gap-4 p-8 text-center">
+      <div className="w-14 h-14 rounded-2xl bg-red-500/15 text-red-400 flex items-center justify-center"><Icon name="alert" size={26} /></div>
+      <div className="text-ink/90 font-medium">Bir sorun oluştu</div>
+      <div className="max-w-md text-sm text-ink/55 break-words">{message}</div>
+      {onRetry && <button className="btn-primary flex items-center gap-2" onClick={onRetry}><Icon name="refresh" size={15} />Tekrar Dene</button>}
     </div>
   )
 }

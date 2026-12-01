@@ -1,6 +1,6 @@
 import type {
   CatchupEntry, Detail, EpgEntry, EpgNowNext, HistoryEntry, Item, Kind, PlayTarget, Profile, ProfileInput,
-  AppMetrics, RecInfo, Schedule, Settings, UpdateStatus
+  AppMetrics, AutoRecordInfo, CheckEvent, CheckOpts, RecInfo, Schedule, Settings, UpdateStatus
 } from './types'
 
 export interface Api {
@@ -27,7 +27,7 @@ export interface Api {
   setMini(on: boolean): Promise<void>
   openExternal(url: string): Promise<{ ok: boolean; error?: string }>
   relaunch(): Promise<void>
-  startRecording(url: string, title: string, minutes?: number): Promise<{ id: string }>
+  startRecording(url: string, title: string, minutes?: number): Promise<{ id: string; tailUrl?: string }>
   startDownload(profileId: string, target: PlayTarget, title: string, subdir?: string[]): Promise<{ id: string }>
   stopRecording(id: string): Promise<void>
   listRecordings(): Promise<RecInfo[]>
@@ -54,6 +54,14 @@ export interface Api {
   proxyStart(url: string, video: 'copy' | 'transcode', preSec: number): Promise<{ id: string; url: string }>
   proxyStop(id: string): Promise<void>
   metrics(): Promise<AppMetrics>
+  startCheck(links: { url: string; label?: string }[], opts: CheckOpts): Promise<{ runId: string }>
+  cancelCheck(runId: string): Promise<void>
+  openTextFile(): Promise<string | null>
+  saveTextFile(name: string, content: string): Promise<string | null>
+  onCheckEvent(cb: (e: CheckEvent) => void): () => void
+  getCachedPlaylist(profileId: string): Promise<string | null>
+  getCachedContent(profileId: string, kind: Kind): Promise<Item[] | null>
+  onAutoRecord(cb: (i: AutoRecordInfo) => void): () => void
   onUpdateStatus(cb: (s: UpdateStatus) => void): () => void
 }
 

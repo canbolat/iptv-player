@@ -1,6 +1,6 @@
 import type { Detail, Episode, Item, Kind, M3UResult } from './types'
 
-const ATTR_RE = /([\w-]+)="([^"]*)"/g
+const ATTR_RE = /([\w-]+)=(?:"([^"]*)"|'([^']*)'|([^\s",]+))/g
 const VIDEO_EXT = /\.(mp4|mkv|avi|mov|m4v|wmv|flv|webm)$/i
 const SERIES_GROUP = /dizi|series|sezon|season|tv.?show/i
 const URL_RE = /^(https?|rtmp|rtmps|rtsp|udp|rtp|mms):\/\//i
@@ -66,6 +66,36 @@ export function groupSeries(eps: Item[]): Item[] {
   return out
 }
 
+const HEADER_SYM = '\\s#*=\\-_~•|>+.\\u2500-\\u257F'
+const HEADER_RE = new RegExp(`^[${HEADER_SYM}]{3,}.*\\p{L}.*[${HEADER_SYM.replace('>', '<')}]{3,}$`, 'u')
+const HEADER_TRIM = new RegExp(`^[${HEADER_SYM}<]+|[${HEADER_SYM}<]+$`, 'gu')
+
+/** "=== SPOR ===", "#### FİLM ####" gibi kategori ayırıcı satırları (gerçek kanal değil). */
+export function headerLabel(name: string): string | null {
+  if (!HEADER_RE.test(name.trim())) return null
+  const label = name.replace(HEADER_TRIM, '').trim()
+  return label || null
+}
+
+/** Kategori bilgisi olmayan listelerde "TR | Kanal", "[TR] Kanal" gibi ad öneklerinden kategori türetir. */
+export function inferGroupsFromNames(items: Item[]): boolean {
+  const none = items.filter((i) => i.group === 'Diğer')
+  if (items.length < 20 || none.length / items.length < 0.9) return false
+  const prefixOf = (name: string): string | null => {
+    const m = /^\[([^\]]{1,14})\]\s*\S/.exec(name) || /^([^|:\[\]]{1,14}?)\s*[|:]\s+\S/.exec(name) || /^(\S{1,10})\s+[-–]\s+\S/.exec(name)
+    const p = m?.[1].trim()
+    return p && /\p{L}/u.test(p) ? p : null
+  }
+  const counts = new Map<string, number>()
+  for (const it of none) { const p = prefixOf(it.name); if (p) counts.set(p, (counts.get(p) ?? 0) + 1) }
+  let changed = false
+  for (const it of none) {
+    const p = prefixOf(it.name)
+    if (p && (counts.get(p) ?? 0) >= 3) { it.group = p; changed = true }
+  }
+  return changed
+}
+
 /** Tırnak dışındaki son virgülün konumunu bulur (#EXTINF'te ad virgülden sonra gelir). */
 function splitInf(line: string): [string, string] {
   let inQuote = false
@@ -81,7 +111,7 @@ function splitInf(line: string): [string, string] {
 
 function parseAttrs(s: string): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const m of s.matchAll(ATTR_RE)) out[m[1].toLowerCase()] = m[2]
+  for (const m of s.matchAll(ATTR_RE)) out[m[1].toLowerCase()] = (m[2] ?? m[3] ?? m[4] ?? '').trim()
   return out
 }
 
@@ -97,6 +127,7 @@ export function parseM3U(input: string): M3UResult {
   let cur: { attrs: Record<string, string>; name: string } | null = null
   let vlcUA: string | undefined
   let extGrp: string | undefined
+  let sectionGroup: string | undefined
 
   const text = String(input ?? '').replace(/^\uFEFF/, '')
   const lines = text.split(/\r?\n/)
@@ -124,7 +155,7 @@ export function parseM3U(input: string): M3UResult {
       continue
     }
     if (line.startsWith('#EXTGRP:')) {
-      extGrp = line.slice(8).trim() || undefined
+      extGrp = line.slice(8).trim() || undefined // sonraki #EXTGRP'ye kadar geçerli (kalıcı)
       continue
     }
     if (line.startsWith('#')) continue
@@ -137,7 +168,12 @@ export function parseM3U(input: string): M3UResult {
     }
     const a = cur.attrs
     const name = cur.name || a['tvg-name'] || 'Adsız kanal'
-    const group = a['group-title'] || extGrp || 'Diğer'
+    const explicit = a['group-title'] || a['tvg-group'] || a['group'] || a['x-tvg-group'] || extGrp
+    if (!explicit) {
+      const h = headerLabel(name)
+      if (h) { sectionGroup = h; cur = null; continue } // kategori ayırıcı satırı: öğe olarak ekleme
+    }
+    const group = explicit || sectionGroup || 'Diğer'
     items.push({
       id: `m3u-${items.length}`,
       name,
@@ -149,9 +185,9 @@ export function parseM3U(input: string): M3UResult {
       userAgent: vlcUA
     })
     cur = null
-    extGrp = undefined
   }
   if (cur) skipped++
+  inferGroupsFromNames(items)
   return { items, skipped, epgUrl }
 }
 

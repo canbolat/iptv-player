@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { toast } from '../toast'
 import { useStore } from '../store'
 
 export default function DiagnosticsView() {
@@ -14,7 +15,7 @@ export default function DiagnosticsView() {
       '',
       ...rows.map((r) => `${r.title} | motor=${r.mode} | izleme=${r.plays} takılma=${r.stalls} yeniden-bağlanma=${r.retries} hata=${r.errors} düşen-kare=${r.dropped}${r.lastError ? ' | son hata: ' + r.lastError : ''}`)
     ]
-    try { await navigator.clipboard.writeText(lines.join('\n')); alert('Rapor panoya kopyalandı') } catch { alert(lines.join('\n')) }
+    try { await navigator.clipboard.writeText(lines.join('\n')); toast('Rapor panoya kopyalandı') } catch { toast(lines.join('\n')) }
   }
 
   return (

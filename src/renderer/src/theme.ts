@@ -19,3 +19,17 @@ export function initTheme() {
     if (c) applyTheme(c.theme, c.accent)
   } catch { /* yok say */ }
 }
+
+/** Arayüz ölçeği: kök yazı boyutunu değiştirir (rem tabanlı her şey birlikte ölçeklenir). */
+export function applyScale(scale: number) {
+  const pct = Math.min(150, Math.max(80, Number(scale) || 100))
+  document.documentElement.style.fontSize = `${(16 * pct) / 100}px`
+  try { localStorage.setItem('scale', String(pct)) } catch { /* yok say */ }
+}
+
+export function initScale() {
+  try {
+    const v = Number(localStorage.getItem('scale'))
+    if (v) applyScale(v)
+  } catch { /* yok say */ }
+}

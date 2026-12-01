@@ -15,6 +15,10 @@ const HHMM = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-d
 const halfHour = (t: number) => Math.floor(t / 1_800_000) * 1_800_000
 
 export default function EpgGrid() {
+  const f = useStore((s) => s.settings.uiScale) / 100
+  const ppm = PX_PER_MIN * f
+  const rowH = Math.round(ROW_H * f)
+  const leftW = Math.round(LEFT_W * f)
   const allItems = useStore((s) => s.items.live)
   const hidden = useStore((s) => (s.pinSet && !s.unlocked ? s.locks : NO_GROUPS))
   const { play, setVisibleLive } = useStore.getState()
@@ -28,7 +32,7 @@ export default function EpgGrid() {
   const ref = useRef<HTMLDivElement>(null)
 
   const we = ws + SPAN_H * 3_600_000
-  const totalW = LEFT_W + SPAN_H * 60 * PX_PER_MIN
+  const totalW = leftW + SPAN_H * 60 * ppm
 
   const items = useMemo(() => {
     const hs = new Set(hidden)
@@ -41,7 +45,8 @@ export default function EpgGrid() {
   }, [items, q, cat])
   useEffect(() => { setVisibleLive(list) }, [list])
 
-  const v = useVirtualizer({ count: list.length, getScrollElement: () => ref.current, estimateSize: () => ROW_H, overscan: 6 })
+  const v = useVirtualizer({ count: list.length, getScrollElement: () => ref.current, estimateSize: () => rowH, overscan: 6 })
+  useEffect(() => { v.measure() }, [rowH])
   const visible = v.getVirtualItems()
   const idsKey = visible.map((r) => list[r.index]?.tvgId).join('|')
 
@@ -64,7 +69,7 @@ export default function EpgGrid() {
   useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), 30_000); return () => clearInterval(id) }, [])
 
   const now = Date.now()
-  const nowX = LEFT_W + ((now - ws) / 60_000) * PX_PER_MIN
+  const nowX = leftW + ((now - ws) / 60_000) * ppm
   const minWs = halfHour(now - 2 * 3_600_000)
   const maxWs = halfHour(now + 44 * 3_600_000)
   const anyData = Object.values(data).some((x) => x.length > 0)
@@ -95,35 +100,35 @@ export default function EpgGrid() {
       <div ref={ref} className="flex-1 overflow-auto relative">
         {/* Zaman başlığı */}
         <div className="sticky top-0 z-20 flex bg-panel border-b border-line" style={{ width: totalW, height: 28 }}>
-          <div className="sticky left-0 z-30 bg-panel border-r border-line text-xs text-ink/45 flex items-center px-3" style={{ width: LEFT_W }}>
+          <div className="sticky left-0 z-30 bg-panel border-r border-line text-xs text-ink/45 flex items-center px-3" style={{ width: leftW }}>
             {new Date(ws).toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' })}
           </div>
           {ticks.map((t) => (
-            <div key={t} className="text-xs text-ink/60 flex items-center border-l border-line/60 pl-1" style={{ width: 30 * PX_PER_MIN }}>
+            <div key={t} className="text-xs text-ink/60 flex items-center border-l border-line/60 pl-1" style={{ width: 30 * ppm }}>
               {HHMM(t)}
             </div>
           ))}
         </div>
 
         <div style={{ height: v.getTotalSize(), width: totalW, position: 'relative' }}>
-          {nowX > LEFT_W && nowX < totalW && (
+          {nowX > leftW && nowX < totalW && (
             <div className="absolute top-0 bottom-0 w-px bg-red-500/70 z-10 pointer-events-none" style={{ left: nowX }} />
           )}
           {visible.map((row) => {
             const it = list[row.index]
             const progs = data[it.tvgId!] ?? []
             return (
-              <div key={it.id} className="absolute left-0 border-b border-line/60" style={{ top: row.start, height: ROW_H, width: totalW }}>
+              <div key={it.id} className="absolute left-0 border-b border-line/60" style={{ top: row.start, height: rowH, width: totalW }}>
                 <div className="sticky left-0 z-10 flex items-center gap-2 px-3 bg-bg border-r border-line h-full cursor-pointer hover:bg-ink/5"
-                  style={{ width: LEFT_W }} onClick={() => play(liveTarget(it), { itemId: it.id, overlay: true })}>
+                  style={{ width: leftW }} onClick={() => play(liveTarget(it), { itemId: it.id, overlay: true })}>
                   <Logo src={it.logo} name={it.name} size={32} />
                   <div className="min-w-0 text-sm truncate" title={it.name}>{it.name}</div>
                 </div>
                 {progs.map((p) => {
                   const s0 = Math.max(p.start, ws), e0 = Math.min(p.stop, we)
                   if (e0 <= s0) return null
-                  const left = LEFT_W + ((s0 - ws) / 60_000) * PX_PER_MIN
-                  const width = ((e0 - s0) / 60_000) * PX_PER_MIN - 2
+                  const left = leftW + ((s0 - ws) / 60_000) * ppm
+                  const width = ((e0 - s0) / 60_000) * ppm - 2
                   const live = p.start <= now && now < p.stop
                   return (
                     <div key={p.start}

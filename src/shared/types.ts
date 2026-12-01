@@ -76,6 +76,10 @@ export interface Settings {
   theme: 'dark' | 'amoled' | 'light' | 'system'
   accent: 'indigo' | 'blue' | 'sky' | 'emerald' | 'rose' | 'amber' | 'violet'
   density: 'normal' | 'compact'
+  /** Arayüz ölçeği (%) */
+  uiScale: number
+  cardSize: 'small' | 'normal' | 'large'
+  sidebarCollapsed: boolean
   closeToTray: boolean
   autoUpdate: boolean
   language: 'tr' | 'en'
@@ -98,6 +102,9 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   accent: 'indigo',
   density: 'normal',
+  uiScale: 100,
+  cardSize: 'normal',
+  sidebarCollapsed: false,
   closeToTray: false,
   autoUpdate: true,
   language: 'tr'
@@ -221,4 +228,46 @@ export interface AppMetrics {
   cpu: { renderer: number; gpu: number; main: number; other: number }
   videoDecode: string
   gpuCompositing: string
+}
+
+export interface CheckOpts {
+  timeoutSec: number
+  concurrency: number
+  /** Listelerden örnek kanalları da açmayı dener */
+  deep: boolean
+  /** Kanal sayısını saymak için tüm listeyi indirir */
+  count: boolean
+}
+
+export interface CheckResult {
+  id: number
+  url: string
+  label?: string
+  host: string
+  kind: 'playlist' | 'xtream' | 'stream' | 'unknown'
+  status: 'pending' | 'checking' | 'active' | 'partial' | 'dead'
+  reason?: string
+  /** İlk yanıt süresi (ms) */
+  ms?: number
+  channels?: number
+  live?: number
+  vod?: number
+  series?: number
+  account?: { status: string; expires?: number; maxConn?: number; activeConn?: number; trial?: boolean }
+  deep?: { ok: number; total: number }
+}
+
+export interface CheckEvent {
+  type: 'result' | 'done'
+  runId: string
+  result?: CheckResult
+  cancelled?: boolean
+}
+
+export interface AutoRecordInfo {
+  id: string
+  /** Kaynak adresin özeti (oynatılan adresle eşleştirmek için; adres/kimlik içermez) */
+  key: string
+  tailUrl?: string
+  title: string
 }

@@ -44,9 +44,9 @@ input[type='checkbox'] { accent-color: rgb(var(--accent)); }
 @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
 .modal-in { animation: modal-in 0.16s ease-out; }
 
-.btn { @apply px-3 py-1.5 rounded-md bg-ink/10 hover:bg-ink/20 text-sm transition-colors active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none; }
-.btn-primary { @apply px-3 py-1.5 rounded-md bg-accent hover:brightness-110 text-white text-sm font-medium transition active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none; }
-.field { @apply w-full px-3 py-2 rounded-md bg-bg border border-line text-sm outline-none focus:border-accent transition-colors; }
+.btn { @apply px-3 py-1.5 rounded-lg bg-ink/10 hover:bg-ink/20 text-sm transition-colors active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none; }
+.btn-primary { @apply px-3 py-1.5 rounded-lg bg-accent hover:brightness-110 text-white text-sm font-medium transition active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none; }
+.field { @apply w-full px-3 py-2 rounded-lg bg-bg border border-line text-sm outline-none focus:border-accent transition-colors; }
 
 /* Açık temada renkli metinlerin kontrastı */
 [data-theme='light'] .text-amber-400 { color: rgb(180 83 9); }
@@ -55,3 +55,32 @@ input[type='checkbox'] { accent-color: rgb(var(--accent)); }
 [data-theme='light'] .text-sky-300 { color: rgb(2 132 199); }
 [data-theme='light'] .text-red-300 { color: rgb(220 38 38); }
 [data-theme='light'] .text-accent { color: rgb(var(--accent)); }
+
+/* ---- Modern görünüm eklemeleri ---- */
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+
+#root { background-image: radial-gradient(900px 480px at 8% -8%, rgb(var(--accent) / 0.07), transparent 65%); }
+
+@keyframes page-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.page-in { animation: page-in 0.2s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+.toast-in { animation: toast-in 0.2s ease-out; }
+@keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.skeleton {
+  background: linear-gradient(90deg, rgb(var(--ink) / 0.05) 25%, rgb(var(--ink) / 0.11) 37%, rgb(var(--ink) / 0.05) 63%);
+  background-size: 300% 100%; animation: shimmer 1.4s ease infinite; border-radius: 8px;
+}
+.bg-ink\/8 { background-color: rgb(var(--ink) / 0.08); }
+.hover\:bg-ink\/8:hover { background-color: rgb(var(--ink) / 0.08); }
+kbd { font-family: inherit; }
+
+/* Oynatıcı kontrolleri */
+.pbtn { @apply w-9 h-9 rounded-full flex items-center justify-center text-ink/90 hover:bg-ink/20 transition-colors active:scale-95; }
+.pill-btn { @apply h-8 px-3 rounded-full bg-ink/10 hover:bg-ink/20 text-xs font-medium flex items-center gap-1.5 text-ink/90 transition-colors; }
+.pill-select { @apply h-8 px-3 rounded-full bg-ink/10 hover:bg-ink/20 text-xs text-ink/90 outline-none border-0 cursor-pointer; max-width: 160px; }
+.seek { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px; outline: none; cursor: pointer; }
+.seek::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: rgb(var(--accent)); box-shadow: 0 0 0 3px rgb(var(--accent) / 0.3); transition: transform 0.12s; }
+.seek:hover::-webkit-slider-thumb { transform: scale(1.25); }
+@keyframes flash-pop { 0% { opacity: 0.95; transform: scale(0.8); } 100% { opacity: 0; transform: scale(1.5); } }
+.flash-pop { animation: flash-pop 0.55s ease-out forwards; }

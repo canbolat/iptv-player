@@ -1,4 +1,5 @@
 import { useStore } from '../store'
+import Icon from './Icon'
 import { Logo } from './ui'
 
 const fmt = (s: number) => {
@@ -11,7 +12,12 @@ export default function ContinueView() {
   const { play, removeHistory } = useStore.getState()
 
   if (history.length === 0) {
-    return <div className="h-full flex items-center justify-center text-sm text-ink/45">Henüz izlemeye devam edilecek bir içerik yok.</div>
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-3 text-sm text-ink/45">
+        <div className="w-14 h-14 rounded-2xl bg-ink/5 flex items-center justify-center text-ink/35"><Icon name="history" size={26} /></div>
+        Henüz izlemeye devam edilecek bir içerik yok.
+      </div>
+    )
   }
   return (
     <div className="h-full overflow-y-auto p-4 grid gap-3 grid-cols-[repeat(auto-fill,minmax(320px,1fr))] content-start">

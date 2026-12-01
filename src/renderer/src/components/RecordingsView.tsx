@@ -1,4 +1,5 @@
 import { useStore } from '../store'
+import { toast } from '../toast'
 
 const fmtSize = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`)
 const fmtDur = (ms: number) => {
@@ -74,7 +75,7 @@ export default function RecordingsView({ type }: { type: 'record' | 'download' }
                 ) : (
                   <>
                     {r.bytes > 0 && r.file && <button className="btn" title="Uygulamada oynat" onClick={() => playLocal(r)}>▶ İzle</button>}
-                    {r.bytes > 0 && r.file && <button className="btn" title="Varsayılan oynatıcıda aç" onClick={async () => { const x = await window.api.openRecording(r.id); if (!x.ok) alert(x.error) }}>Aç</button>}
+                    {r.bytes > 0 && r.file && <button className="btn" title="Varsayılan oynatıcıda aç" onClick={async () => { const x = await window.api.openRecording(r.id); if (!x.ok) toast(x.error ?? 'Açılamadı', 'error') }}>Aç</button>}
                     {r.file && <button className="btn" title="Klasörde göster" onClick={() => window.api.showRecordingFolder(r.id, type)}>📂</button>}
                     <button className="btn" title="Sil" onClick={() => { if (confirm('Dosya silinsin mi?')) act(() => window.api.deleteRecording(r.id)) }}>🗑</button>
                   </>

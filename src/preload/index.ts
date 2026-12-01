@@ -52,6 +52,22 @@ const api: Api = {
   proxyStart: call('proxy:start') as Api['proxyStart'],
   proxyStop: call('proxy:stop') as Api['proxyStop'],
   metrics: call('app:metrics') as Api['metrics'],
+  startCheck: call('check:start') as Api['startCheck'],
+  cancelCheck: call('check:cancel') as Api['cancelCheck'],
+  openTextFile: call('file:openText') as Api['openTextFile'],
+  saveTextFile: call('file:saveText') as Api['saveTextFile'],
+  onCheckEvent: (cb) => {
+    const h = (_e: unknown, ev: Parameters<typeof cb>[0]) => cb(ev)
+    ipcRenderer.on('check:event', h)
+    return () => ipcRenderer.removeListener('check:event', h)
+  },
+  getCachedPlaylist: call('playlist:cached') as Api['getCachedPlaylist'],
+  getCachedContent: call('xtream:cached') as Api['getCachedContent'],
+  onAutoRecord: (cb) => {
+    const h = (_e: unknown, i: Parameters<typeof cb>[0]) => cb(i)
+    ipcRenderer.on('record:auto', h)
+    return () => ipcRenderer.removeListener('record:auto', h)
+  },
   onUpdateStatus: (cb) => {
     const h = (_e: unknown, s: Parameters<typeof cb>[0]) => cb(s)
     ipcRenderer.on('update:status', h)

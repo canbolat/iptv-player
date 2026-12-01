@@ -30,3 +30,13 @@ test('süre ve durum ifadeleri', () => {
   assert.equal(translate('1 sa 5 dk 3 sn'), '1 h 5 min 3 s')
   assert.equal(translate(' · 3 yeniden bağlanma'), ' · 3 reconnects')
 })
+
+test('denetleyici metinleri', () => {
+  assert.equal(translate('Link denetleyici'), 'Link checker')
+  assert.equal(translate('12 / 40 denetlendi · 5 aktif · 2 kısmen · 5 pasif · çalışıyor…'), '12 / 40 checked · 5 active · 2 partial · 5 dead · running…')
+  assert.equal(translate('📺 1.200 canlı · 🎬 300 film · 🎞 20 dizi'), '📺 1.200 live · 🎬 300 movies · 🎞 20 series')
+  assert.equal(translate('📅 01.01.2027 (120 gün)'), '📅 01.01.2027 (120 days)')
+  assert.equal(translate('🔗 0/2 bağlantı'), '🔗 0/2 connections')
+  assert.equal(translate('Hesap durumu: Banned'), 'Account status: Banned')
+  assert.equal(translate('Zaman aşımı'), 'Timeout')
+})

@@ -2,6 +2,8 @@ import { ReactNode, useEffect, useRef, useState } from 'react'
 import Hls from 'hls.js'
 import mpegts from 'mpegts.js'
 
+import Icon from './Icon'
+
 interface Props {
   url: string
   title: string
@@ -88,6 +90,7 @@ export default function Player(props: Props) {
   const [info, setInfo] = useState(false)
   const [infoLines, setInfoLines] = useState<string[]>([])
   const [tip, setTip] = useState('')
+  const [flash, setFlash] = useState<{ kind: 'play' | 'pause'; n: number } | null>(null)
   const idleTimer = useRef(0)
   statusRef.current = status
   infoRef.current = info
@@ -310,6 +313,7 @@ export default function Player(props: Props) {
   const togglePlay = () => {
     const v = videoRef.current
     if (!v) return
+    setFlash((f) => ({ kind: v.paused ? 'play' : 'pause', n: (f?.n ?? 0) + 1 }))
     v.paused ? v.play().catch(() => {}) : v.pause()
   }
   const toggleMute = () => { const v = videoRef.current; if (v) v.muted = !v.muted }
@@ -415,17 +419,21 @@ export default function Player(props: Props) {
       />
 
       {/* Üst çubuk */}
-      <div className={`absolute top-0 inset-x-0 p-3 bg-gradient-to-b from-black/80 to-transparent transition-opacity ${ui ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+      <div className={`absolute top-0 inset-x-0 px-4 pt-3 pb-8 bg-gradient-to-b from-black/80 via-black/40 to-transparent transition-opacity duration-200 ${ui ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         <div className="flex items-center gap-3">
           {(!live || mini || props.overlay) && (
-            <button className="btn" onClick={props.onClose} title="Kapat">✕</button>
+            <button className="pbtn bg-ink/10" onClick={props.onClose} title="Kapat"><Icon name="x" size={18} /></button>
           )}
           <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{title}</div>
+            <div className="truncate text-[15px] font-semibold text-white drop-shadow">{title}</div>
             {header}
           </div>
-          {props.recording && <span className="px-2 py-0.5 rounded bg-red-600 text-xs font-semibold animate-pulse whitespace-nowrap">● KAYIT</span>}
-          {badge && <span className="px-2 py-0.5 rounded bg-ink/15 text-xs whitespace-nowrap">{badge}</span>}
+          {props.recording && (
+            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-semibold tracking-wide whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />KAYIT
+            </span>
+          )}
+          {badge && <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur text-white text-[11px] font-medium whitespace-nowrap">{badge}</span>}
         </div>
       </div>
 
@@ -438,6 +446,14 @@ export default function Player(props: Props) {
         <div className="absolute bottom-24 left-3 right-3 z-10 flex items-start gap-3 p-3 rounded-md bg-amber-600/90 text-sm">
           <div className="flex-1">{tip}</div>
           <button className="btn" onClick={() => setTip('')}>✕</button>
+        </div>
+      )}
+
+      {flash && status === 'playing' && (
+        <div key={flash.n} className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span className="flash-pop w-20 h-20 rounded-full bg-black/55 text-white flex items-center justify-center">
+            <Icon name={flash.kind === 'play' ? 'play' : 'pause'} size={34} />
+          </span>
         </div>
       )}
 
@@ -460,57 +476,62 @@ export default function Player(props: Props) {
       )}
 
       {/* Alt kontrol çubuğu */}
-      <div className={`absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${ui ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+      <div className={`absolute bottom-0 inset-x-0 px-4 pb-3 pt-10 bg-gradient-to-t from-black/85 via-black/50 to-transparent transition-opacity duration-200 ${ui ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         {!live && (
-          <div className="flex items-center gap-2 mb-2 text-xs">
-            <span className="w-14 text-right tabular-nums">{fmt(time)}</span>
-            <input
-              type="range" className="flex-1 accent-accent" min={0} max={duration || 0} step={1} value={time}
-              onChange={(e) => { if (videoRef.current) videoRef.current.currentTime = Number(e.target.value) }}
-            />
-            <span className="w-14 tabular-nums">{fmt(duration)}</span>
+          <div className="flex items-center gap-3 mb-1.5 text-xs text-white/80">
+            <span className="w-12 text-right tabular-nums">{fmt(time)}</span>
+            <input type="range" className="seek flex-1" min={0} max={duration || 0} step={1} value={time}
+              style={{ background: `linear-gradient(to right, rgb(var(--accent)) ${duration ? (time / duration) * 100 : 0}%, rgb(255 255 255 / 0.25) 0)` }}
+              onChange={(e) => { if (videoRef.current) videoRef.current.currentTime = Number(e.target.value) }} />
+            <span className="w-12 tabular-nums">{fmt(duration)}</span>
           </div>
         )}
-        <div className="flex items-center gap-2 flex-wrap">
-          <button className="btn" onClick={togglePlay} title="Oynat/Duraklat (Boşluk)">{paused ? '▶' : '⏸'}</button>
-          <button className="btn" onClick={toggleMute} title="Sessiz (M)">{muted || volume === 0 ? '🔇' : '🔊'}</button>
-          <input
-            type="range" className="w-24 accent-accent" min={0} max={1} step={0.05} value={muted ? 0 : volume}
-            onChange={(e) => { const v = videoRef.current; if (v) { v.muted = false; v.volume = Number(e.target.value) } }}
-          />
+        <div className="flex items-center gap-1 flex-wrap">
+          <button className="pbtn !w-11 !h-11 bg-white/15" onClick={togglePlay} title="Oynat/Duraklat (Boşluk)">
+            <Icon name={paused ? 'play' : 'pause'} size={22} />
+          </button>
+          <div className="group/vol flex items-center">
+            <button className="pbtn" onClick={toggleMute} title="Sessiz (M)">
+              <Icon name={muted || volume === 0 ? 'volumeOff' : 'volume'} size={20} />
+            </button>
+            <input type="range" className="seek w-0 group-hover/vol:w-24 focus:w-24 opacity-0 group-hover/vol:opacity-100 focus:opacity-100 transition-all duration-200 group-hover/vol:mx-2"
+              min={0} max={1} step={0.05} value={muted ? 0 : volume}
+              style={{ background: `linear-gradient(to right, rgb(var(--accent)) ${(muted ? 0 : volume) * 100}%, rgb(255 255 255 / 0.25) 0)` }}
+              onChange={(e) => { const v = videoRef.current; if (v) { v.muted = false; v.volume = Number(e.target.value) } }} />
+          </div>
           <div className="flex-1" />
           {levels.length > 1 && (
-            <select className="field !w-auto !py-1" value={level}
+            <select className="pill-select" value={level} title="Kalite"
               onChange={(e) => { const i = Number(e.target.value); setLevel(i); if (hlsRef.current) hlsRef.current.currentLevel = i }}>
               <option value={-1}>Otomatik kalite</option>
               {levels.map((l) => <option key={l.i} value={l.i}>{l.h ? `${l.h}p` : `${Math.round(l.b / 1000)} kbps`}</option>)}
             </select>
           )}
           {audio.length > 1 && (
-            <select className="field !w-auto !py-1" value={audioIdx}
+            <select className="pill-select" value={audioIdx} title="Ses izi"
               onChange={(e) => { const i = Number(e.target.value); setAudioIdx(i); if (hlsRef.current) hlsRef.current.audioTrack = i }}>
-              {audio.map((a, i) => <option key={i} value={i}>🔈 {a}</option>)}
+              {audio.map((a, i) => <option key={i} value={i}>{a}</option>)}
             </select>
           )}
           {subs.length > 0 && (
-            <select className="field !w-auto !py-1" value={subIdx}
+            <select className="pill-select" value={subIdx} title="Altyazı"
               onChange={(e) => { const i = Number(e.target.value); setSubIdx(i); if (hlsRef.current) hlsRef.current.subtitleTrack = i }}>
               <option value={-1}>Altyazı kapalı</option>
               {subs.map((a, i) => <option key={i} value={i}>{a}</option>)}
             </select>
           )}
           {live && props.onCatchup && (
-            <button className="btn" onClick={props.onCatchup} title="Geçmiş yayınları izle">⏪ Geçmiş</button>
+            <button className="pill-btn" onClick={props.onCatchup} title="Geçmiş yayınları izle"><Icon name="rewind" size={15} />Geçmiş</button>
           )}
           {live && props.onRecord && (
-            <button className={`btn ${props.recording ? '!bg-red-600 hover:!bg-red-500' : ''}`} onClick={props.onRecord}
+            <button className={`pill-btn ${props.recording ? '!bg-red-600 hover:!bg-red-500' : ''}`} onClick={props.onRecord}
               title={props.recording ? 'Kaydı durdur' : 'Bu kanalı kaydet'}>
-              {props.recording ? '⏹ Kaydı durdur' : '⏺ Kaydet'}
+              <Icon name={props.recording ? 'stop' : 'record'} size={15} className={props.recording ? '' : 'text-red-400'} />{props.recording ? 'Durdur' : 'Kaydet'}
             </button>
           )}
-          <button className="btn" onClick={props.onToggleMini} title="Her zaman üstte mini oynatıcı">{mini ? '⤢' : '🗗'}</button>
-          <button className={`btn ${info ? '!bg-accent' : ''}`} onClick={() => setInfo((x) => !x)} title="Teknik bilgi (I)">ⓘ</button>
-          <button className="btn" onClick={toggleFs} title="Tam ekran (F)">⛶</button>
+          <button className="pbtn" onClick={props.onToggleMini} title="Her zaman üstte mini oynatıcı"><Icon name="pip" size={19} /></button>
+          <button className={`pbtn ${info ? '!bg-accent' : ''}`} onClick={() => setInfo((x) => !x)} title="Teknik bilgi (I)"><Icon name="info" size={19} /></button>
+          <button className="pbtn" onClick={toggleFs} title="Tam ekran (F)"><Icon name="fullscreen" size={19} /></button>
         </div>
       </div>
     </div>

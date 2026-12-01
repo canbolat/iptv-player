@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, sessio
 import { pathToFileURL } from 'url'
 import { unlink } from 'fs/promises'
 import { spawn } from 'child_process'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { randomUUID } from 'crypto'
 import {
@@ -19,11 +19,14 @@ import {
 import { addSchedule, listSchedules, pendingCount, removeSchedule, startScheduler } from './scheduler'
 import { getLocks, hasPin, removePin, setLocks, setPin, verifyPin } from './pin'
 import { appIcon, hideToTray } from './tray'
+import { cancelCheck, startCheck } from './checker'
+import { clearAllListCache, clearProfileCache, readCache, writeCache } from './cache'
+import { ensureTailServer, stopTailServer, tailUrlFor } from './tail'
 import { startProxy, stopAllProxies, stopProxy } from './transcode'
 import { checkUpdate, downloadUpdate, getUpdateStatus, initUpdater, installUpdate } from './updater'
 import { clearStalkerSession, loadStalker, stalkerLink } from './stalker'
 import { isValidMac, normalizeMac } from '../shared/stalker'
-import type { HistoryEntry, Kind, PlayTarget, ProfileInput, Settings } from '../shared/types'
+import type { CheckOpts, HistoryEntry, Kind, PlayTarget, ProfileInput, Settings } from '../shared/types'
 
 // Kayıt/indirme dosyalarını uygulama içinde oynatmak için özel şema (id ile erişilir, yol açığa çıkmaz)
 protocol.registerSchemesAsPrivileged([
@@ -57,11 +60,18 @@ function windowBg(t: Settings['theme']): string {
   return '#0b0d12'
 }
 
+function overlayFor(t: Settings['theme']) {
+  const dark = t === 'dark' || t === 'amoled' || (t === 'system' && nativeTheme.shouldUseDarkColors)
+  return { color: t === 'amoled' ? '#09090b' : dark ? '#12151c' : '#ffffff', symbolColor: dark ? '#e5e7eb' : '#0f172a', height: 36 }
+}
+
 function createWindow() {
   applyNativeTheme(getSettings().theme)
   win = new BrowserWindow({
     width: 1360, height: 840, minWidth: 900, minHeight: 560,
     backgroundColor: windowBg(getSettings().theme), autoHideMenuBar: true, title: 'IPTV Player', icon: appIcon(),
+    titleBarStyle: 'hidden',
+    ...(process.platform !== 'darwin' ? { titleBarOverlay: overlayFor(getSettings().theme) } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -86,6 +96,13 @@ function createWindow() {
     })
     if (choice === 0) { e.preventDefault(); toTray() }
     else if (choice === 2) e.preventDefault()
+  })
+  nativeTheme.on('updated', () => {
+    if (getSettings().theme !== 'system') return
+    try {
+      win?.setBackgroundColor(windowBg('system'))
+      if (process.platform !== 'darwin') win?.setTitleBarOverlay(overlayFor('system'))
+    } catch { /* yok say */ }
   })
   if (DEV_URL) win.loadURL(DEV_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -162,12 +179,14 @@ function setupIpc() {
     if (p.type === 'stalker' && (!p.server || !p.mac || !isValidMac(p.mac))) throw new Error('Portal adresi ve geçerli bir MAC adresi (00:1A:79:XX:XX:XX) gerekli')
     if (p.type === 'xtream' && (!p.server || !p.username || !p.passwordEnc)) throw new Error('Sunucu, kullanıcı adı ve şifre gerekli')
     clearStalkerSession(p.id)
+    if (existing) clearProfileCache(p.id)
     store.set('profiles', existing ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p])
     return publicProfile(p)
   })
 
   handle('profiles:delete', (id: string) => {
     store.set('profiles', store.get('profiles').filter((p) => p.id !== id))
+    clearProfileCache(id)
     const fav = store.get('favorites'); delete fav[id]; store.set('favorites', fav)
     store.set('history', store.get('history').filter((h) => h.profileId !== id))
   })
@@ -184,13 +203,29 @@ function setupIpc() {
   handle('playlist:text', async (profileId: string) => {
     const p = findProfile(profileId)
     if (p.path) return readFileSync(p.path, 'utf8')
-    if (p.url) return fetchText(p.url)
+    if (p.url) {
+      const text = await fetchText(p.url)
+      writeCache(`m3u-${p.id}`, '.txt', text)
+      return text
+    }
     throw new Error('Bu profilde playlist kaynağı yok')
   })
 
-  handle('xtream:load', (profileId: string, kind: Kind) => {
+  handle('xtream:load', async (profileId: string, kind: Kind) => {
     const p = findProfile(profileId)
-    return p.type === 'stalker' ? loadStalker(p, kind) : loadXtream(profileId, kind)
+    const items = p.type === 'stalker' ? await loadStalker(p, kind) : await loadXtream(profileId, kind)
+    writeCache(`x-${p.id}-${kind}`, '.json', JSON.stringify(items))
+    return items
+  })
+  handle('playlist:cached', (profileId: string) => {
+    const p = findProfile(profileId)
+    return p.url && !p.path ? readCache(`m3u-${p.id}`, '.txt') : null
+  })
+  handle('xtream:cached', (profileId: string, kind: Kind) => {
+    const p = findProfile(profileId)
+    const raw = readCache(`x-${p.id}-${kind}`, '.json')
+    if (!raw) return null
+    try { const v = JSON.parse(raw); return Array.isArray(v) ? v : null } catch { return null }
   })
   handle('xtream:detail', (profileId: string, kind: 'vod' | 'series', id: number) => xtreamDetail(profileId, kind, id))
   handle('stream:resolve', (profileId: string, t: PlayTarget) => resolveTarget(profileId, t))
@@ -210,6 +245,7 @@ function setupIpc() {
     if (s.theme) {
       applyNativeTheme(next.theme)
       win?.setBackgroundColor(windowBg(next.theme))
+      try { if (process.platform !== 'darwin') win?.setTitleBarOverlay(overlayFor(next.theme)) } catch { /* yok say */ }
     }
     return next
   })
@@ -234,6 +270,7 @@ function setupIpc() {
 
   handle('cache:clear', async () => {
     clearEpgCache()
+    clearAllListCache()
     await session.defaultSession.clearCache()
   })
 
@@ -264,10 +301,12 @@ function setupIpc() {
     }
   })
 
-  handle('record:start', (url: string, title: string, minutes?: number) => {
+  handle('record:start', async (url: string, title: string, minutes?: number) => {
     if (!isStr(url) || !isStr(title)) throw new Error('Geçersiz kayıt isteği')
     const m = Number.isFinite(minutes) ? Math.min(Math.max(Math.floor(minutes!), 0), 24 * 60) : 0
-    return startRecording(url, title, m)
+    await ensureTailServer()
+    const r = startRecording(url, title, m)
+    return { id: r.id, tailUrl: tailUrlFor(r.id) }
   })
   handle('download:start', (profileId: string, target: PlayTarget, title: string, subdir?: string[]) => {
     if (!isStr(profileId) || !isStr(title) || !target) throw new Error('Geçersiz indirme isteği')
@@ -321,6 +360,33 @@ function setupIpc() {
   handle('locks:set', (profileId: string, groups: string[], pin?: string) =>
     setLocks(String(profileId), Array.isArray(groups) ? groups : [], pin))
 
+  handle('check:start', (links: { url: string; label?: string }[], opts: CheckOpts) => {
+    if (!Array.isArray(links) || links.length === 0) throw new Error('Denetlenecek link yok')
+    const clean = links.slice(0, 5000).filter((l) => l && isStr(l.url)).map((l) => ({ url: l.url, label: typeof l.label === 'string' ? l.label.slice(0, 120) : undefined }))
+    return startCheck(clean, {
+      timeoutSec: Number(opts?.timeoutSec) || 12, concurrency: Number(opts?.concurrency) || 6,
+      deep: !!opts?.deep, count: !!opts?.count
+    }, (e) => win?.webContents.send('check:event', e))
+  })
+  handle('check:cancel', (id: string) => cancelCheck(String(id)))
+  handle('file:openText', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Metin dosyası seç', properties: ['openFile'],
+      filters: [{ name: 'Metin', extensions: ['txt', 'm3u', 'm3u8', 'csv', 'list'] }, { name: 'Tümü', extensions: ['*'] }]
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    if (statSync(r.filePaths[0]).size > 20 * 1024 * 1024) throw new Error('Dosya çok büyük (en fazla 20 MB)')
+    return readFileSync(r.filePaths[0], 'utf8')
+  })
+  handle('file:saveText', async (name: string, content: string) => {
+    const r = await dialog.showSaveDialog(win!, {
+      title: 'Kaydet', defaultPath: String(name || 'liste.txt'),
+      filters: [{ name: 'Metin / CSV', extensions: ['txt', 'csv', 'm3u'] }, { name: 'Tümü', extensions: ['*'] }]
+    })
+    if (r.canceled || !r.filePath) return null
+    writeFileSync(r.filePath, String(content), 'utf8')
+    return r.filePath
+  })
   handle('proxy:start', (url: string, video: 'copy' | 'transcode', preSec: number) =>
     startProxy(String(url), video === 'transcode' ? 'transcode' : 'copy', Number(preSec)))
   handle('proxy:stop', (id: string) => stopProxy(String(id)))
@@ -354,12 +420,12 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(r.file).toString(), { headers: req.headers })
   })
   createWindow()
-  startScheduler((pid, t) => resolveTarget(pid, t))
+  startScheduler((pid, t) => resolveTarget(pid, t), (info) => win?.webContents.send('record:auto', info))
   initUpdater(() => win, () => { quitting = true })
   if (getSettings().autoUpdate) setTimeout(() => { checkUpdate() }, 20_000)
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
-app.on('before-quit', () => { quitting = true; stopAll(); stopAllProxies() })
+app.on('before-quit', () => { quitting = true; stopAll(); stopAllProxies(); stopTailServer() })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 
 // Harici bağlantıları sistem tarayıcısında aç (yalnızca https)

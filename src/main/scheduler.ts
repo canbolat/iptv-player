@@ -1,13 +1,16 @@
 import { randomUUID } from 'crypto'
 import { store } from './store'
 import { startRecording } from './recorder'
-import type { PlayTarget, Schedule } from '../shared/types'
+import { ensureTailServer, tailUrlFor } from './tail'
+import { fnv1a } from '../shared/hash'
+import type { AutoRecordInfo, PlayTarget, Schedule } from '../shared/types'
 
 type Resolver = (profileId: string, target: PlayTarget) => Promise<string> | string
 
 const MISSED_AFTER_MS = 10 * 60_000
 let resolver: Resolver | null = null
 let busy = false
+let onStarted: ((i: AutoRecordInfo) => void) | null = null
 
 const save = (list: Schedule[]) => store.set('schedules', list)
 
@@ -45,7 +48,9 @@ async function tick() {
       try {
         const url = await resolver(s.profileId, s.target)
         const remaining = s.minutes > 0 ? Math.max(1, Math.ceil((s.startAt + s.minutes * 60_000 - now) / 60_000)) : 0
-        startRecording(url, s.title, remaining)
+        await ensureTailServer()
+        const { id } = startRecording(url, s.title, remaining)
+        onStarted?.({ id, key: fnv1a(url), tailUrl: tailUrlFor(id), title: s.title })
         s.status = 'started'
       } catch (e) {
         s.status = 'error'
@@ -60,8 +65,9 @@ async function tick() {
   }
 }
 
-export function startScheduler(r: Resolver) {
+export function startScheduler(r: Resolver, started?: (i: AutoRecordInfo) => void) {
   resolver = r
+  onStarted = started ?? null
   setTimeout(tick, 3000)
   setInterval(tick, 15_000)
 }
